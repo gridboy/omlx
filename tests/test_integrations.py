@@ -2443,6 +2443,19 @@ class TestClaudeDesktopConfigWriter:
         assert profile["inferenceGatewayApiKey"] == "omlx"
         assert is_configured(home=tmp_path) is True
 
+    @pytest.mark.parametrize("broken", ['{"mcpServers": {"new": {}},}', '["new"]'])
+    def test_configure_keeps_invalid_config_next_to_old_backup(self, tmp_path, broken):
+        path = claude_desktop._paths(tmp_path)["claude_config"]
+        self._write(path, {"deploymentMode": "1p"})
+        configure_omlx_gateway(8000, None, home=tmp_path)
+        path.write_text(broken)
+
+        configure_omlx_gateway(8000, None, home=tmp_path)
+
+        kept = path.parent.glob(f"{path.name}.corrupt-*")
+        assert [file.read_text() for file in kept] == [broken]
+        assert self._read(path) == {"deploymentMode": "3p"}
+
     def test_restore_hands_back_previous_gateway(self, tmp_path):
         paths = claude_desktop._paths(tmp_path)
         other_meta = {

@@ -50,6 +50,7 @@ import logging
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -110,18 +111,25 @@ def _paths(home: Path) -> dict[str, Path]:
 def _read_json(path: Path) -> dict:
     """Read a JSON object; missing files (or invalid JSON) yield ``{}``.
 
-    Corrupt files are backed up first so no user data is ever lost.
+    A file that does not hold a JSON object is moved aside, never overwritten.
     """
     if not path.exists():
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        logger.warning("Claude Desktop config %s is not valid JSON: %s", path, exc)
-        _backup(path)
-        return {}
-    if not isinstance(data, dict):
-        logger.warning("Claude Desktop config %s is not a JSON object; ignoring", path)
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    except ValueError as exc:
+        aside = path.with_name(
+            f"{path.name}.corrupt-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        )
+        path.replace(aside)
+        logger.warning(
+            "Claude Desktop config %s is invalid (%s); moved it to %s",
+            path,
+            exc,
+            aside,
+        )
         return {}
     return data
 
