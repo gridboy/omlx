@@ -13,6 +13,7 @@ import os
 import tempfile
 import threading
 from dataclasses import dataclass, field, fields
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 
@@ -886,6 +887,7 @@ class ModelSettingsManager:
         self.settings_file = self.base_path / "model_settings.json"
         self.profiles_file = self.base_path / "model_profiles.json"
         self.templates_file = self.base_path / "global_templates.json"
+        self._unloaded_files: set[Path] = set()
         self._lock = threading.Lock()
         self._settings: Dict[str, ModelSettings] = {}
         self._profiles: Dict[str, Dict[str, Dict[str, Any]]] = {}
@@ -1090,9 +1092,11 @@ class ModelSettingsManager:
         except json.JSONDecodeError as e:
             logger.error(f"Invalid JSON in settings file: {e}")
             self._settings = {}
+            self._unloaded_files.add(self.settings_file)
         except Exception as e:
             logger.error(f"Failed to load settings file: {e}")
             self._settings = {}
+            self._unloaded_files.add(self.settings_file)
 
     def _save(self, settings: dict[str, ModelSettings] | None = None) -> None:
         """Save settings to the JSON file.
@@ -1110,6 +1114,15 @@ class ModelSettingsManager:
         self._write_settings_file(data)
         logger.debug(f"Saved settings for {len(settings)} models")
 
+    def _publish(self, temp_file: Path, target: Path) -> None:
+        if target in self._unloaded_files:
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            aside = target.with_name(f"{target.name}.corrupt-{stamp}")
+            target.replace(aside)
+            self._unloaded_files.remove(target)
+            logger.error(f"Kept unreadable {target} as {aside}")
+        temp_file.replace(target)
+
     def _write_settings_file(self, data: dict) -> None:
         """Replace the settings file with ``data`` atomically."""
         # Write to temp file first, then rename for atomicity. The pid in
@@ -1124,7 +1137,7 @@ class ModelSettingsManager:
                 f.flush()
                 os.fsync(f.fileno())
 
-            temp_file.replace(self.settings_file)
+            self._publish(temp_file, self.settings_file)
 
         except Exception as e:
             logger.error(f"Failed to save settings file: {e}")
@@ -1396,6 +1409,7 @@ class ModelSettingsManager:
         except Exception as e:
             logger.error(f"Failed to load profiles file: {e}")
             self._profiles = {}
+            self._unloaded_files.add(self.profiles_file)
 
     def _save_profiles(self) -> None:
         """Write profiles to disk atomically (temp file + rename)."""
@@ -1408,7 +1422,7 @@ class ModelSettingsManager:
                 json.dump(data, f, indent=2, ensure_ascii=False, default=str)
                 f.flush()
                 os.fsync(f.fileno())
-            temp_file.replace(self.profiles_file)
+            self._publish(temp_file, self.profiles_file)
         except Exception as e:
             logger.error(f"Failed to save profiles file: {e}")
             temp_file.unlink(missing_ok=True)
@@ -2025,6 +2039,7 @@ class ModelSettingsManager:
         except Exception as e:
             logger.error(f"Failed to load templates file: {e}")
             self._templates = {}
+            self._unloaded_files.add(self.templates_file)
 
     def _save_templates(self) -> None:
         """Must be called while holding the lock."""
@@ -2037,7 +2052,7 @@ class ModelSettingsManager:
                 json.dump(data, f, indent=2, ensure_ascii=False, default=str)
                 f.flush()
                 os.fsync(f.fileno())
-            temp_file.replace(self.templates_file)
+            self._publish(temp_file, self.templates_file)
         except Exception as e:
             logger.error(f"Failed to save templates file: {e}")
             temp_file.unlink(missing_ok=True)

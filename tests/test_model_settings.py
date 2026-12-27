@@ -441,6 +441,22 @@ class TestModelSettingsManager:
             assert result.error
             assert settings_file.read_text() == "{not json"
 
+    @pytest.mark.parametrize(
+        "name", ["model_settings.json", "model_profiles.json", "global_templates.json"]
+    )
+    def test_save_keeps_unreadable_file_aside(self, tmp_path, name):
+        (tmp_path / name).write_text("{not json")
+        manager = ModelSettingsManager(tmp_path)
+
+        for i in range(2):
+            manager.set_settings("m", ModelSettings(temperature=0.5))
+            manager.save_profile("m", f"p{i}", "P", None, {"temperature": 0.5})
+            manager.save_template(f"t{i}", "T", None, {"temperature": 0.5})
+
+        kept = tmp_path.glob("*.corrupt-*")
+        assert [file.read_text() for file in kept] == ["{not json"]
+        assert json.loads((tmp_path / name).read_text())
+
     def test_initial_settings_keep_records_on_disk(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             settings_file = Path(tmpdir) / "model_settings.json"
