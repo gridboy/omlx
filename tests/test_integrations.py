@@ -387,6 +387,17 @@ class TestCodexConfigWriter:
         assert len(backups) == 1
         assert backups[0].read_text() == 'model = "old"'
 
+    def test_failed_backup_keeps_existing_sections(self, tmp_path):
+        config_path = tmp_path / "config.toml"
+        config_path.write_text("[agents]\nmax_depth = 4\n")
+
+        with patch("omlx.integrations.codex.shutil.copy2", side_effect=OSError):
+            write_codex_config(
+                config_path, ctx(port=8000, model="new"), tmp_path / "c.json"
+            )
+
+        assert "[agents]\nmax_depth = 4\n" in config_path.read_text()
+
     def test_preserves_existing_sections(self, tmp_path):
         config_path = tmp_path / "config.toml"
         config_path.write_text(
